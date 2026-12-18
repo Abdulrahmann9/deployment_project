@@ -35,3 +35,31 @@ def complete_task(task_id: int):
         if cursor.rowcount == 0:
             raise HTTPException(404, "Task not found")
         return dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone())
+
+
+import json
+import logging
+import time
+logger = logging.getLogger("task_tracker")
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+@app.get("/health")
+def health():
+    try:
+        with connect() as db:
+            db.execute("SELECT 1")
+        return {"status": "ok", "project": "Abdulrahmann9 deployment_project"}
+    except sqlite3.Error:
+        raise HTTPException(503, "Database unavailable")
+
+@app.middleware("http")
+async def request_log(request, call_next):
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.error(json.dumps({"event": "request_failed", "owner": "Abdulrahmann9", "path": request.url.path}))
+        raise
+    level = logging.ERROR if response.status_code >= 500 else logging.WARNING if response.status_code >= 400 else logging.INFO
+    logger.log(level, json.dumps({"event": "request", "owner": "Abdulrahmann9", "level": logging.getLevelName(level), "method": request.method, "path": request.url.path, "status": response.status_code, "duration_seconds": round(time.perf_counter()-start, 6)}))
+    return response
