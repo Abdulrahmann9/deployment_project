@@ -1,79 +1,103 @@
 # Deployment project
 
-A Python task tracker for ESOF401. Tasks are saved in SQLite. Docker runs the app, GitHub Actions checks each push, and Prometheus/Grafana show request activity.
+A Python task tracker for ESOF401. Add tasks in the browser, mark them complete, and watch requests in Prometheus and Grafana. SQLite stores tasks between restarts.
 
-## Run without Docker
+## Start on Windows
 
-Use Python 3.12. From this directory:
+The app can run without Docker. Python 3.12 or later is required for the first setup.
 
-```sh
-python -m venv .venv
-# Windows PowerShell:
-.venv/Scripts/Activate.ps1
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt
-python -m pytest -q
-uvicorn app.main:app --reload
+1. Clone or download this repository and open its folder.
+2. Double-click **Start.cmd**. The first run creates `.venv` and installs dependencies; internet access is needed for that step.
+3. Leave the terminal open and visit **http://localhost:8000**.
+
+You can also run `powershell -ExecutionPolicy Bypass -File .\start.ps1`. No environment activation or permanent execution-policy change is needed. Press Ctrl+C in the terminal to stop the app.
+
+The task page is at `/`, API documentation at `/docs`, health status at `/health`, and metrics at `/metrics`. Running the Python app alone does not start Grafana or Prometheus.
+
+## Run the full stack
+
+Install Docker Desktop with Linux containers and Compose support, start it, and wait for the engine to be ready. On Windows this may require WSL setup and a restart.
+
+From the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1 -Mode Stack
 ```
 
-Open http://localhost:8000/docs to create, list and complete tasks.
+This creates a local `.env` password file if one does not exist, builds the app, and starts all services. Stop any standalone app first so port 8000 is free.
 
-## Deploy locally
+| Service | Address | Sign-in |
+| --- | --- | --- |
+| Task tracker | http://localhost:8000 | None |
+| Prometheus | http://localhost:9090 | None |
+| Grafana | http://localhost:3000/d/task-tracker | User `admin`; password in `.env` |
 
-Install Docker with Compose support. Copy `.env.example` to `.env` and replace the example password.
+For macOS/Linux, or to use Compose directly, copy `.env.example` to `.env`, replace the example password, then run:
 
 ```sh
-docker compose up --build -d
+docker compose up --build -d --wait
 docker compose ps
 ```
 
-Application: http://localhost:8000/docs. Health: http://localhost:8000/health.
-Prometheus: http://localhost:9090 (check Status > Targets).
-Grafana: http://localhost:3000. Sign in as `admin` using the password in `.env`; open the Task tracker dashboard.
+Ports bind to localhost. This is a local deployment, not a public hosting URL. The task API has no sign-in and is intended for the local demonstration.
 
-This is a local deployment, not a publicly hosted service. Ports bind to localhost. The API has no authentication and should not be exposed to the internet as-is.
+## Tests and traffic
 
-```sh
-pip install -r requirements-dev.txt
-python scripts/traffic.py
-docker compose logs app
-docker compose down
+After the Windows app setup:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe scripts/traffic.py
 ```
 
-Traffic generation adds 60 tasks and intentionally produces 422 and 404 responses. Wait at least one minute for rate graphs. Named volumes preserve tasks and monitoring data across restarts. `docker compose down -v` deletes that data. Never commit `.env` or credentials.
+Traffic generation adds and completes 60 tasks over about two minutes, plus intentional 422 and 404 responses. Watch the Grafana dashboard while it runs; rate graphs need at least two scrapes before showing data.
+
+On macOS/Linux, create an environment first:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Browser says connection refused | Start the app and leave its terminal open, or check `docker compose ps`. |
+| Python not found | Install Python 3.12 or later and enable PATH. Reopen the terminal. |
+| Docker not found | Install Docker Desktop. Use Start.cmd for the app alone in the meantime. |
+| Cannot connect to Docker engine | Start Docker Desktop and complete any WSL/restart setup it requests. |
+| Port 8000 already in use | Stop the previous Python app or run `docker compose down` before switching modes. |
+| Grafana has no data | Generate traffic; check Prometheus Status > Targets for `task-tracker` marked UP. |
+| Grafana login fails after changing `.env` | Grafana preserves its initial password in its volume. Changing `.env` does not reset an existing account. |
+
+Inspect container messages with `docker compose logs`. Stop containers with `docker compose down`. Tasks and dashboards survive restarts in named volumes. `docker compose down -v` permanently removes those volumes; use it only to reset your demo data. The standalone app uses `tasks.db` in the project folder, separate from Docker storage.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Code[GitHub repository] --> CI[GitHub Actions: build, test, package]
-  CI --> Image[Container image validated in CI]
-  User --> App[FastAPI in Docker]
+  Code[GitHub repository] --> CI[GitHub Actions]
+  CI --> Check[Tests and full Compose verification]
+  User[Browser] --> App[FastAPI in Docker]
   App --> DB[(SQLite volume)]
   App --> Logs[JSON console logs]
   Prometheus -->|scrape /metrics| App
-  Grafana -->|query| Prometheus
+  Grafana -->|query metrics| Prometheus
 ```
 
-## Tool choices
+## Tool choices and configuration
 
-Docker makes the app and monitoring services reproducible with a single Compose command. It has broad Compose support and suits this small local stack.
-GitHub Actions runs beside the source repository, avoiding a separate Jenkins server. The workflow installs dependencies, checks source, runs tests, builds an image and smoke-tests its health endpoint; it does not deploy to an external host.
-Prometheus and Grafana provide request rates, latency and errors in a provisioned dashboard. Logging tools such as Loki would help search messages, but metrics directly show this project's request behavior.
+**Docker** packages the app and starts the monitoring services with Compose. It provides a consistent setup instead of installing each service manually. The Dockerfile runs the app under an unprivileged user and keeps its database in a writable volume.
 
-## Configuration notes
+**GitHub Actions** checks every push and pull request without maintaining a separate Jenkins server. CI runs tests, builds the image, starts Compose, and checks task persistence, Prometheus scraping and the provisioned Grafana dashboard. This CI deployment is temporary and stops after verification.
 
-The Dockerfile installs pinned dependencies and runs under an unprivileged account. The SQLite path points at the writable persistent volume.
-Compose connects services using their service names, while host access is limited to localhost. The Grafana password comes from the environment.
-Prometheus scrapes `app:8000` every five seconds. Dashboard rate calculations use one-minute windows; latency uses histogram buckets. Labels use route templates instead of individual task IDs to prevent unlimited metric series.
-Grafana provisioning loads the data source and dashboard on startup, so manual dashboard creation is unnecessary.
+**Prometheus and Grafana** show request rates, response times and errors. Log-search tools such as Loki support a different kind of investigation, while metrics show how this service behaves under traffic. Prometheus scrapes `app:8000` every five seconds. Route labels use templates rather than task IDs to keep the number of metric series bounded.
 
-## Evidence to collect
+Grafana loads its data source and dashboard from `monitoring/provisioning`. Dashboard JSON lives in `monitoring/dashboards`, so it appears without manual setup. Credentials stay in `.env`, which Git ignores.
 
-1. A successful GitHub Actions run showing tests and image build.
-2. Swagger UI creating and completing a task and the health response identifying the project owner.
-3. Prometheus target marked UP.
-4. The Grafana dashboard after running the traffic script, with its owner title visible.
-5. JSON request logs including successful requests and warning messages.
+## Assignment evidence
 
-The report should explain these configurations in your own words, include actual screenshots and describe problems encountered. No successful deployment or screenshots are claimed by this README. The report and any required assistance disclosure are separate submission work.
+Capture actual results: the task page and health response, a successful GitHub Actions run, the Prometheus target marked UP, the populated Grafana dashboard, and JSON request logs. The project owner appears in the page, health response, logs and dashboard title. Explain the configurations and setup problems in your separate Word report.
