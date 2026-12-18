@@ -63,3 +63,27 @@ async def request_log(request, call_next):
     level = logging.ERROR if response.status_code >= 500 else logging.WARNING if response.status_code >= 400 else logging.INFO
     logger.log(level, json.dumps({"event": "request", "owner": "Abdulrahmann9", "level": logging.getLevelName(level), "method": request.method, "path": request.url.path, "status": response.status_code, "duration_seconds": round(time.perf_counter()-start, 6)}))
     return response
+
+
+from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from fastapi.responses import Response
+REQUESTS = Counter("app_requests_total", "HTTP requests", ["method", "route", "status"])
+LATENCY = Histogram("app_request_duration_seconds", "HTTP request duration", ["route"])
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+@app.middleware("http")
+async def measure(request, call_next):
+    start = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        if route != "/metrics":
+            REQUESTS.labels(request.method, route, str(status)).inc()
+            LATENCY.labels(route).observe(time.perf_counter()-start)
