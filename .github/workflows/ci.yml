@@ -25,6 +25,16 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 180
       - name: Verify tasks persistence metrics and dashboard
         run: python scripts/verify_stack.py --restart-app --report evidence/stack-check.json
+      - name: Capture submission evidence
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python scripts/capture_evidence.py
+      - name: Save evidence files
+        uses: actions/upload-artifact@v4
+        with:
+          name: submission-evidence
+          path: evidence/
       - name: Show service status and logs
         if: always()
         run: |
