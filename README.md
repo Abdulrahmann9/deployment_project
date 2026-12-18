@@ -2,6 +2,14 @@
 
 A Python task tracker for ESOF401. Add tasks in the browser, mark them complete, and watch requests in Prometheus and Grafana. SQLite stores tasks between restarts.
 
+## Submission downloads
+
+- [Download the Microsoft Word report (.docx)](https://github.com/Abdulrahmann9/deployment_project/raw/refs/heads/main/report/Abdulrahman_elsuleyman_20232022853_ESOF401_Final.docx)
+- [Download the application code and configuration ZIP](https://github.com/Abdulrahmann9/deployment_project/raw/refs/heads/main/submission/deployment_project_code.zip)
+- [Download deployment screenshots and verification evidence](https://github.com/Abdulrahmann9/deployment_project/raw/refs/heads/main/submission/Deployment_Evidence.zip)
+
+The report is a standard Microsoft Word document. Download it and open it in Word; GitHub's file page does not display its document layout. Fill in the department field and check pagination before submission. The code ZIP is the tested source snapshot used for the report, without virtual environments, credentials, databases or these submission downloads.
+
 ## Start on Windows
 
 The app can run without Docker. Python 3.12 or later is required for the first setup.
