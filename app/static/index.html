@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Task tracker · Deployment project</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #172f35; background: #f4f7f5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 800px; padding: 56px 24px; margin: auto; }
+    .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .13em; color: #56716b; font-weight: 700; }
+    h1 { font-size: clamp(32px, 6vw, 46px); letter-spacing: -.04em; margin: 12px 0; }
+    .intro { color: #56716b; line-height: 1.6; margin-bottom: 32px; }
+    .card { background: white; border: 1px solid #dce5df; border-radius: 16px; padding: 24px; box-shadow: 0 8px 36px #173c2b05; }
+    label { display: block; font-weight: 650; font-size: 14px; margin-bottom: 10px; }
+    .entry { display: flex; gap: 10px; }
+    input { min-width: 0; flex: 1; padding: 13px; border: 1px solid #bccdc3; border-radius: 8px; font: inherit; }
+    button { border: 0; border-radius: 8px; padding: 12px 18px; font: inherit; font-size: 14px; font-weight: 650; background: #185c46; color: white; cursor: pointer; }
+    button:hover { background: #124734; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 3px solid #69b69b; outline-offset: 3px; }
+    .bar { display: flex; justify-content: space-between; align-items: center; margin: 30px 0 10px; }
+    h2 { font-size: 18px; margin: 0; }
+    #count { color: #56716b; font-size: 13px; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 0; border-top: 1px solid #e8eeea; }
+    li span { overflow-wrap: anywhere; }
+    li button { white-space: nowrap; background: #eaf3ee; color: #185c46; }
+    li button:hover { background: #d8e9df; }
+    .complete { color: #778b82; text-decoration: line-through; }
+    .badge { font-size: 12px; color: #56716b; white-space: nowrap; }
+    #empty { color: #56716b; padding: 24px 0 8px; line-height: 1.6; }
+    #notice { margin: 14px 0 0; font-size: 14px; line-height: 1.5; }
+    #notice.error { color: #a02e2e; }
+    footer { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; margin-top: 24px; color: #56716b; font-size: 12px; }
+    a { color: #185c46; text-underline-offset: 3px; }
+    .links { display: flex; gap: 14px; }
+    @media (max-width: 480px) { main { padding: 32px 16px; } .card { padding: 18px; } .entry { flex-direction: column; } li { gap: 10px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">ESOF401 · Deployment project</div>
+  <h1>A little less to remember.</h1>
+  <p class="intro">Keep your tasks in one place. Add something to do, then mark it complete when it’s finished.</p>
+  <section class="card" aria-label="Task tracker">
+    <form id="task-form">
+      <label for="title">What needs doing?</label>
+      <div class="entry">
+        <input id="title" name="title" maxlength="200" required placeholder="e.g. Review the deployment dashboard" autocomplete="off">
+        <button id="add" type="submit">Add task</button>
+      </div>
+    </form>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <div class="bar"><h2>Your tasks</h2><span id="count"></span></div>
+    <ul id="tasks" aria-label="Tasks"></ul>
+    <p id="empty">Loading tasks…</p>
+  </section>
+  <footer><span id="health">Checking service…</span><div class="links"><a href="/docs">API docs</a><a href="/health">Health</a><a href="/metrics">Metrics</a></div></footer>
+</main>
+<script>
+  const form = document.querySelector('#task-form');
+  const title = document.querySelector('#title');
+  const add = document.querySelector('#add');
+  const notice = document.querySelector('#notice');
+  const tasks = document.querySelector('#tasks');
+
+  function message(text, error = false) {
+    notice.textContent = text;
+    notice.className = error ? 'error' : '';
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, options);
+    if (!response.ok) {
+      if (response.status === 422) throw new Error('Enter a task between 1 and 200 characters.');
+      if (response.status === 404) throw new Error('That task no longer exists. Refresh the page to update the list.');
+      throw new Error('The service could not complete this request. Please try again.');
+    }
+    return response.json();
+  }
+
+  async function refreshTasks() {
+    const items = await api('/tasks');
+    tasks.replaceChildren();
+    document.querySelector('#empty').hidden = items.length > 0;
+    document.querySelector('#empty').textContent = 'No tasks yet. Add your first task above.';
+    const remaining = items.filter(item => !item.done).length;
+    document.querySelector('#count').textContent = `${remaining} open · ${items.length} total`;
+    for (const item of items) {
+      const row = document.createElement('li');
+      const text = document.createElement('span');
+      text.textContent = item.title;
+      text.className = item.done ? 'complete' : '';
+      row.append(text);
+      if (item.done) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'Completed';
+        row.append(badge);
+      } else {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Complete';
+        button.setAttribute('aria-label', `Complete ${item.title}`);
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await api(`/tasks/${item.id}/complete`, {method: 'PATCH'});
+            await refreshTasks();
+            message('Task completed.');
+          } catch (error) { message(error.message, true); button.disabled = false; }
+        };
+        row.append(button);
+      }
+      tasks.append(row);
+    }
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!title.value.trim()) { message('Enter a task first.', true); title.focus(); return; }
+    add.disabled = true;
+    try {
+      await api('/tasks', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title: title.value.trim()})});
+      title.value = '';
+      await refreshTasks();
+      message('Task added.');
+      title.focus();
+    } catch (error) { message(error.message, true); }
+    finally { add.disabled = false; }
+  };
+
+  refreshTasks().catch(() => {
+    document.querySelector('#empty').hidden = true;
+    message('Could not load your tasks. Check that the application is running, then refresh this page.', true);
+  });
+  api('/health').then(result => {
+    document.querySelector('#health').textContent = `Service online · ${result.project}`;
+  }).catch(() => { document.querySelector('#health').textContent = 'Service unavailable'; });
+</script>
+</body>
+</html>
