@@ -115,7 +115,7 @@ def main():
     dashboard = request(grafana + "/api/dashboards/uid/task-tracker", credentials=credentials)
     panels = dashboard["dashboard"]["panels"]
     assert len(panels) >= 2, "Expected at least two dashboard panels"
-    assert "Abdulrahmann9" in dashboard["dashboard"]["title"]
+    assert "Abdulrahman elsuleyman" in dashboard["dashboard"]["title"]
     source = request(grafana + "/api/datasources/uid/prometheus", credentials=credentials)
     assert source["url"] == "http://prometheus:9090"
     wait_for("Grafana connection to Prometheus", lambda: any(float(row["value"][1]) == 1 for row in query(grafana + "/api/datasources/proxy/uid/prometheus", 'up{job="task-tracker"}', credentials)))

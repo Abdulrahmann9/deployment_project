@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="Deployment project")
 DB_PATH = os.getenv("DB_PATH", "tasks.db")
-OWNER = os.getenv("PROJECT_OWNER", "Abdulrahmann9")
+OWNER = os.getenv("PROJECT_OWNER", "Abdulrahman elsuleyman")
 logger = logging.getLogger("task_tracker")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
