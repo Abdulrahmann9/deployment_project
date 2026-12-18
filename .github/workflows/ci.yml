@@ -1,30 +1,36 @@
-name: Build and test
+name: Build and verify deployment
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
       - name: Check Python source
-        run: python -m compileall -q app
+        run: python -m compileall -q app scripts
       - name: Run tests
         run: python -m pytest -q
-      - name: Build container image
-        run: docker build -t deployment-project:${{ github.sha }} .
-      - name: Run container smoke test
+      - name: Prepare local deployment password
         run: |
-          docker run -d --name task-tracker -p 8000:8000 deployment-project:${{ github.sha }}
-          trap 'docker logs task-tracker; docker rm -f task-tracker' EXIT
-          for attempt in $(seq 1 30); do
-            if curl --fail http://localhost:8000/health; then exit 0; fi
-            sleep 2
-          done
-          exit 1
+          python -c "import secrets; print('GRAFANA_ADMIN_PASSWORD=' + secrets.token_hex(24))" > .env
+      - name: Build and start full Compose stack
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Verify tasks persistence metrics and dashboard
+        run: python scripts/verify_stack.py --restart-app --report evidence/stack-check.json
+      - name: Show service status and logs
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail=100
+          if [ -f evidence/stack-check.json ]; then cat evidence/stack-check.json >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Stop temporary deployment
+        if: always()
+        run: docker compose down --volumes --remove-orphans
