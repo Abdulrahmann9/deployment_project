@@ -58,7 +58,11 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
     Assert-Success 'Could not create the Python environment.'
 }
 
-$requirementsHash = ((Get-FileHash requirements.txt).Hash + (Get-FileHash requirements-dev.txt).Hash)
+$hasher = [Security.Cryptography.SHA256]::Create()
+try {
+    $requirementsText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'requirements.txt')) + [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'requirements-dev.txt'))
+    $requirementsHash = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($requirementsText)))
+} finally { $hasher.Dispose() }
 $stamp = Join-Path $PSScriptRoot '.venv/requirements.sha256'
 if (-not (Test-Path -LiteralPath $stamp) -or (Get-Content -LiteralPath $stamp -Raw).Trim() -ne $requirementsHash) {
     & $venvPython -m pip install -r requirements-dev.txt
